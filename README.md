@@ -1,0 +1,71 @@
+# Manafish Wi-Fi bridge
+
+NixOS image for a Raspberry Pi 4 that puts the Manafish ROV on a Wi-Fi network.
+Plug the ROV's tether into the Pi instead of a computer, and control the ROV
+from any computer, phone or tablet on that network. Plugging the tether straight
+into a computer still works as before.
+
+The Pi only joins the Wi-Fi and the tether into one network. The ROV hands out
+the addresses, so the app connects to the same address as over the cable.
+
+## Hardware
+
+- Raspberry Pi 4 with an SD card and a power supply.
+- USB Wi-Fi adapter with a MediaTek MT7612U chip, such as the Alfa AWUS036ACM.
+  The Pi's own Wi-Fi is turned off.
+
+Wi-Fi does not work through water. Keep the Pi at the surface end of the tether,
+with the antennas high and in clear view of the device you control from.
+
+## Build the SD image
+
+Building needs Nix on aarch64-linux, or a builder for it:
+
+```sh
+nix build .
+```
+
+The zstd-compressed image is written to `result/sd-image/`. Find the SD card with
+`lsblk` (Linux) or `diskutil list` (macOS), unmount it, and write the image:
+
+```sh
+zstd -dc result/sd-image/*.zst | sudo dd of=/dev/XXX bs=4M status=progress conv=fsync
+```
+
+## Set the password
+
+The network is called `Manafish` and the password is `manafish`. Anyone on the
+network can control the ROV, so change the password before using it:
+
+1. Put the SD card in a computer and open the `FIRMWARE` drive.
+2. Replace the text in `wifi-password.txt` with a password of 8 to 63 letters,
+   digits or symbols from the English keyboard.
+3. Put the card back and start the Pi.
+
+If the password is not valid, the network does not start.
+
+## Connect
+
+Join the `Manafish` network and enter the ROV's address, `10.10.10.10`, in the
+app. The network has no internet, so stay connected if the device warns about it.
+
+For a shell on the Pi, run `ssh pi@manafish-wifi.local`. It asks for no password.
+
+## Radio rules
+
+The network uses 5 GHz channel 36 with the rules for Norway. For another country,
+change `countryCode` in `nix/bridge.nix`, and check that the channel is allowed
+outdoors there.
+
+## Test
+
+```sh
+nix flake check
+```
+
+This connects a simulated Wi-Fi client through the bridge to a stand-in ROV in
+virtual machines.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE)
