@@ -1,7 +1,7 @@
 # Joins the Wi-Fi network and the Ethernet tether into one network. The ROV
 # keeps handing out the addresses, so a device on the Wi-Fi is connected just
 # like one plugged into the tether.
-_: let
+{pkgs, ...}: let
   # On the FAT partition of the SD card, so any computer can edit it.
   passwordSource = "/boot/firmware/wifi-password.txt";
   passwordFile = "/run/wifi-password/password";
@@ -37,6 +37,13 @@ in {
             wpaPasswordFile = passwordFile;
           };
           settings.bridge = "br0";
+          # End the name with the last four digits of the Pi's Ethernet address.
+          # Every ROV has the same address, so a phone that took two bridges for
+          # one network could switch to the wrong ROV.
+          dynamicConfigScripts.ssid = pkgs.writeShellScript "ssid" ''
+            IFS=: read -r _ _ _ _ a b < /sys/class/net/eth0/address
+            sed -i "s/^ssid=.*/&-''${a^^}''${b^^}/" "$1"
+          '';
         };
       };
     };
@@ -84,9 +91,10 @@ in {
         UMask = "0077";
       };
       script = ''
-        IFS= read -r password < ${passwordSource} || [ -n "$password" ]
+        # read fails without a final newline, but still sets the password.
+        IFS= read -r password < ${passwordSource} || true
         password="''${password%$'\r'}"
-        # Stay offline rather than fall back to a password others know.
+        # Stay offline until there is a password, rather than use a known one.
         LC_ALL=C
         if [[ ! "$password" =~ ^[[:print:]]{8,63}$ ]]; then
           echo "${passwordSource} must hold 8 to 63 letters, digits or symbols" >&2

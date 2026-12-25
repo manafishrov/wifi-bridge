@@ -67,6 +67,9 @@
     bridge.wait_for_unit("hostapd.service")
     bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
 
+    mac = bridge.succeed("cat /sys/class/net/eth0/address").strip()
+    ssid = "Manafish-" + mac.replace(":", "")[-4:].upper()
+
     with subtest("the bridge gets an address from the ROV"):
         bridge.wait_until_succeeds("ip -4 address show br0 | grep 10.10.10.", timeout=60)
 
@@ -75,10 +78,10 @@
             "ip netns add client",
             "iw phy $(cat /sys/class/net/wlan1/phy80211/name) set netns name client",
             client + "ip link set lo up",
-            "wpa_passphrase Manafish 'test password' > /tmp/client.conf",
+            f"wpa_passphrase {ssid} 'test password' > /tmp/client.conf",
             client + "wpa_supplicant -B -i wlan1 -c /tmp/client.conf",
         )
-        bridge.wait_until_succeeds(client + "iw dev wlan1 link | grep 'SSID: Manafish'", timeout=30)
+        bridge.wait_until_succeeds(client + f"iw dev wlan1 link | grep 'SSID: {ssid}'", timeout=30)
         bridge.succeed(client + "busybox udhcpc -i wlan1 -n -q -t 10 -s $(command -v client-lease)")
         bridge.succeed(client + "ip -4 address show wlan1 | grep 10.10.10.")
         bridge.succeed(client + "ping -c 3 10.10.10.10")
@@ -100,9 +103,16 @@
         bridge.succeed("modprobe mac80211_hwsim")
         bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
 
-    with subtest("a password that is too short keeps the network off"):
-        bridge.succeed("echo short > /boot/firmware/wifi-password.txt")
-        bridge.fail("systemctl restart wifi-password.service")
-        bridge.wait_until_fails("systemctl is-active hostapd.service", timeout=30)
+    with subtest("the network stays off without a valid password"):
+        for password in ["", "short"]:
+            bridge.succeed(f"printf '{password}' > /boot/firmware/wifi-password.txt")
+            bridge.fail("systemctl restart wifi-password.service")
+            bridge.wait_until_fails("systemctl is-active hostapd.service", timeout=30)
+        bridge.succeed("journalctl -u wifi-password.service | grep -c 'must hold 8 to 63' | grep -x 2")
+
+    with subtest("the network starts once the password is valid"):
+        bridge.succeed("printf 'test password' > /boot/firmware/wifi-password.txt")
+        bridge.succeed("systemctl start hostapd.service")
+        bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
   '';
 }

@@ -34,20 +34,22 @@ zstd -dc result/sd-image/*.zst | sudo dd of=/dev/XXX bs=4M status=progress conv=
 
 ## Set the password
 
-The network is called `Manafish` and the password is `manafish`. Anyone on the
-network can control the ROV, so change the password before using it:
+The network stays off until you set a password. Anyone on the network can control
+the ROV, so choose one that is hard to guess:
 
 1. Put the SD card in a computer and open the `FIRMWARE` drive.
-2. Replace the text in `wifi-password.txt` with a password of 8 to 63 letters,
-   digits or symbols from the English keyboard.
-3. Put the card back and start the Pi.
+2. Write a password in `wifi-password.txt`: 8 to 63 letters, digits or symbols
+   from the English keyboard.
+3. Put the card in the Pi and start it.
 
-If the password is not valid, the network does not start.
+Change the password the same way. If the network does not show up, check that the
+password follows these rules.
 
 ## Connect
 
-Join the `Manafish` network and enter the ROV's address, `10.10.10.10`, in the
-app. The network has no internet, so stay connected if the device warns about it.
+Join the network called `Manafish-` and four characters, which are different for
+each Pi. Then enter the ROV's address, `10.10.10.10`, in the app. The network has
+no internet, so stay connected if the device warns about it.
 
 For a shell on the Pi, run `ssh pi@manafish-wifi.local`. It asks for no password.
 

@@ -32,7 +32,7 @@
       modules = [
         nixos-raspberrypi.nixosModules.raspberry-pi-4.base
         nixos-raspberrypi.nixosModules.sd-image
-        {image.fileName = "wifi-bridge-pi4-${version}.img";}
+        {image.baseName = nixpkgs.lib.mkForce "wifi-bridge-pi4-${version}";}
         ./nix/bridge.nix
         ./nix/pi4.nix
       ];

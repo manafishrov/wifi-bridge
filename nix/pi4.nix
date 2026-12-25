@@ -17,6 +17,6 @@
   };
 
   sdImage.populateFirmwareCommands = lib.mkAfter ''
-    echo manafish > ./firmware/wifi-password.txt
+    touch ./firmware/wifi-password.txt
   '';
 }
