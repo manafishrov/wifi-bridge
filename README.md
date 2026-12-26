@@ -17,20 +17,13 @@ the addresses, so the app connects to the same address as over the cable.
 Wi-Fi does not work through water. Keep the Pi at the surface end of the tether,
 with the antennas high and in clear view of the device you control from.
 
-## Build the SD image
+## Install
 
-Building needs Nix on aarch64-linux, or a builder for it:
-
-```sh
-nix build .
-```
-
-The zstd-compressed image is written to `result/sd-image/`. Find the SD card with
-`lsblk` (Linux) or `diskutil list` (macOS), unmount it, and write the image:
-
-```sh
-zstd -dc result/sd-image/*.zst | sudo dd of=/dev/XXX bs=4M status=progress conv=fsync
-```
+Download the `.img.zst` file from the
+[releases page](https://github.com/manafishrov/wifi-bridge/releases) and write it
+to the SD card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
+choose "Use custom" as the operating system, and skip its settings. Then set the
+password as described below.
 
 ## Set the password
 
@@ -59,6 +52,21 @@ The network uses 5 GHz channel 36 with the rules for Norway. For another country
 change `countryCode` in `nix/bridge.nix`, and check that the channel is allowed
 outdoors there.
 
+## Build the SD image
+
+Building needs Nix on aarch64-linux, or a builder for it:
+
+```sh
+nix build .
+```
+
+The zstd-compressed image is written to `result/sd-image/`. Find the SD card with
+`lsblk` (Linux) or `diskutil list` (macOS), unmount it, and write the image:
+
+```sh
+zstd -dc result/sd-image/*.zst | sudo dd of=/dev/XXX bs=4M status=progress conv=fsync
+```
+
 ## Test
 
 ```sh
@@ -67,6 +75,12 @@ nix flake check
 
 This connects a simulated Wi-Fi client through the bridge to a stand-in ROV in
 virtual machines.
+
+## Release
+
+Push a `vX.Y.Z` tag, or `vX.Y.Z-rc.N` for a release candidate. CI builds the image
+and puts it in a draft GitHub release. Test that image on a real Pi and ROV, then
+publish the release.
 
 ## License
 
