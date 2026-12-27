@@ -14,7 +14,8 @@ the addresses, so the app connects to the same address as over the cable.
 - Optional, for longer range: a USB Wi-Fi adapter with external antennas and a
   MediaTek MT7612U chip, such as the Alfa AWUS036ACM.
 
-The Pi uses its own Wi-Fi, and switches to the adapter while one is plugged in.
+The Pi uses its own Wi-Fi, and switches to the adapter while one is plugged in. It
+ignores adapters that cannot create a network.
 
 Wi-Fi does not work through water. Keep the Pi at the surface end of the tether,
 with its Wi-Fi high and in clear view of the device you control from.
@@ -46,13 +47,21 @@ Join the network called `Manafish-` and four characters, which are different for
 each Pi. Then enter the ROV's address, `10.10.10.10`, in the app. The network has
 no internet, so stay connected if the device warns about it.
 
-For a shell on the Pi, run `ssh pi@manafish-wifi.local`. It asks for no password.
+For a shell on the Pi, run this command. It asks for no password. The options are
+needed because the Pi gets a new SSH key every time it starts:
+
+```sh
+ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no pi@manafish-wifi.local
+```
+
+To turn the Pi off, just unplug it. It never writes to the SD card.
 
 ## Radio rules
 
-The network uses 5 GHz channel 36 with the rules for Norway. For another country,
-change `countryCode` in `nix/bridge.nix`, and check that the channel is allowed
-outdoors there.
+The network uses 5 GHz channel 36 with the rules for Norway. Norway allows this
+outdoors, but not when the Pi or its antenna is mounted on a fixed installation or
+the outside of a vehicle. For another country, change `countryCode` in
+`nix/bridge.nix`, and check that the channel is allowed outdoors there.
 
 ## Build the SD image
 

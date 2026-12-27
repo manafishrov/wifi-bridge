@@ -1,7 +1,7 @@
 # Connects a simulated Wi-Fi client through the bridge to a stand-in ROV.
 {
   name = "wifi-bridge";
-  globalTimeout = 300;
+  globalTimeout = 600; # Slow without hardware virtualization.
 
   nodes = {
     # Serves DHCP like nix/networking.nix in the firmware repository.
@@ -58,6 +58,37 @@
         pkgs.iw
         pkgs.wpa_supplicant
         (lib.lowPrio pkgs.busybox)
+        # Plugs in a simulated adapter that can only join networks.
+        (pkgs.writers.writePython3Bin "plug-in-client-only-adapter" {
+            libraries = [pkgs.python3Packages.pyroute2];
+          } ''
+            from pyroute2.netlink import NLM_F_ACK, NLM_F_REQUEST, genlmsg
+            from pyroute2.netlink.exceptions import NetlinkError
+            from pyroute2.netlink.generic import GenericNetlinkSocket
+
+            HWSIM_CMD_NEW_RADIO = 4
+            HWSIM_ATTR_IFTYPE_SUPPORT = 23
+            NL80211_IFTYPE_STATION = 2
+
+
+            class Radio(genlmsg):
+                nla_map = ((HWSIM_ATTR_IFTYPE_SUPPORT, "iftypes", "uint32"),)
+
+
+            socket = GenericNetlinkSocket()
+            socket.bind("MAC80211_HWSIM", Radio)
+            radio = Radio()
+            radio["cmd"] = HWSIM_CMD_NEW_RADIO
+            radio["version"] = 1
+            radio["attrs"] = [("iftypes", 1 << NL80211_IFTYPE_STATION)]
+            flags = NLM_F_REQUEST | NLM_F_ACK
+            try:
+                socket.nlm_request(radio, msg_type=socket.prid, msg_flags=flags)
+            except NetlinkError:
+                # The kernel answers with the number of the new radio, which looks
+                # like an error.
+                pass
+          '')
         (pkgs.writeShellScriptBin "client-lease" ''
           if [ "$1" = bound ]; then
             ip address add "$ip/$mask" dev "$interface"
@@ -135,6 +166,12 @@
 
     with subtest("the onboard Wi-Fi takes over when the adapter is removed"):
         bridge.succeed(f"iw phy {phy} set netns name unplugged")
+        wait_for_network("onboard")
+        wait_for_client()
+
+    with subtest("an adapter that cannot create a network is not used"):
+        bridge.succeed("plug-in-client-only-adapter")
+        bridge.wait_until_succeeds("journalctl -u hostapd | grep 'so it is not used'", timeout=60)
         wait_for_network("onboard")
         wait_for_client()
 

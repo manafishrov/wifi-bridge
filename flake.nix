@@ -35,6 +35,7 @@
         {image.baseName = nixpkgs.lib.mkForce "wifi-bridge-pi4-${version}";}
         ./nix/bridge.nix
         ./nix/pi4.nix
+        ./nix/sd-card.nix
       ];
     };
 

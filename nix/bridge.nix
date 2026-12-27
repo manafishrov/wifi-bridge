@@ -10,6 +10,7 @@
   # On the FAT partition of the SD card, so any computer can edit it.
   passwordSource = "/boot/firmware/wifi-password.txt";
   passwordFile = "/run/wifi-password/password";
+  channel = 36;
 in {
   networking = {
     hostName = "manafish-wifi";
@@ -37,7 +38,7 @@ in {
         countryCode = "NO";
         band = "5g";
         # Channels 36-48 need no radar detection, so the network starts at once.
-        channel = 36;
+        inherit channel;
         # 20 MHz reaches further than wider channels, and is many times faster
         # than the video stream needs.
         wifi4.capabilities = ["SHORT-GI-20"];
@@ -52,13 +53,18 @@ in {
             # Management frame protection is unreliable on the onboard Wi-Fi.
             ieee80211w = 0;
           };
-          # Use a USB adapter instead of the onboard Wi-Fi if one is connected.
+          # Use a USB adapter instead of the onboard Wi-Fi if one is connected
+          # that can create a network on this channel.
           dynamicConfigScripts.interface = pkgs.writeShellScript "interface" ''
             for adapter in /sys/class/net/wlan*; do
-              if [ -e "$adapter" ]; then
-                sed -i "s/^interface=.*/interface=''${adapter##*/}/" "$1"
+              [ -e "$adapter" ] || continue
+              name="''${adapter##*/}"
+              info="$(${lib.getExe pkgs.iw} phy "$(< "$adapter/phy80211/name")" info)"
+              if grep -Eq '^\s+\* AP$' <<< "$info" && grep -F '[${toString channel}]' <<< "$info" | grep -vq disabled; then
+                sed -i "s/^interface=.*/interface=$name/" "$1"
                 break
               fi
+              echo "$name cannot create a network on channel ${toString channel}, so it is not used" >&2
             done
           '';
           # End the name with the last four digits of the Pi's Ethernet address.
@@ -93,7 +99,7 @@ in {
       settings.PermitEmptyPasswords = true;
     };
 
-    # The power is simply cut when the box is turned off, so keep logs in RAM.
+    # Keep logs in RAM, as the SD card is read-only.
     journald.storage = "volatile";
   };
 
