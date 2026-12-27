@@ -1,7 +1,12 @@
 # Joins the Wi-Fi network and the Ethernet tether into one network. The ROV
 # keeps handing out the addresses, so a device on the Wi-Fi is connected just
 # like one plugged into the tether.
-{pkgs, ...}: let
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
   # On the FAT partition of the SD card, so any computer can edit it.
   passwordSource = "/boot/firmware/wifi-password.txt";
   passwordFile = "/run/wifi-password/password";
@@ -11,9 +16,15 @@ in {
     usePredictableInterfaceNames = false;
     firewall.enable = false;
     useDHCP = false;
-    bridges.br0.interfaces = ["eth0"]; # hostapd adds wlan0
+    bridges.br0.interfaces = ["eth0"]; # hostapd adds the Wi-Fi
     # Only for SSH; bridging works without an address.
     interfaces.br0.useDHCP = true;
+  };
+
+  # Tell the Pi's own Wi-Fi apart from USB adapters, which are named wlan*.
+  systemd.network.links."10-onboard" = {
+    matchConfig.Driver = "brcmfmac";
+    linkConfig.Name = "onboard";
   };
 
   # Without the regulatory database the kernel does not allow 5 GHz networks.
@@ -22,7 +33,7 @@ in {
   services = {
     hostapd = {
       enable = true;
-      radios.wlan0 = {
+      radios.onboard = {
         countryCode = "NO";
         band = "5g";
         # Channels 36-48 need no radar detection, so the network starts at once.
@@ -30,13 +41,26 @@ in {
         # 20 MHz reaches further than wider channels, and is many times faster
         # than the video stream needs.
         wifi4.capabilities = ["SHORT-GI-20"];
-        networks.wlan0 = {
+        networks.onboard = {
           ssid = "Manafish";
           authentication = {
             mode = "wpa2-sha1";
             wpaPasswordFile = passwordFile;
           };
-          settings.bridge = "br0";
+          settings = {
+            bridge = "br0";
+            # Management frame protection is unreliable on the onboard Wi-Fi.
+            ieee80211w = 0;
+          };
+          # Use a USB adapter instead of the onboard Wi-Fi if one is connected.
+          dynamicConfigScripts.interface = pkgs.writeShellScript "interface" ''
+            for adapter in /sys/class/net/wlan*; do
+              if [ -e "$adapter" ]; then
+                sed -i "s/^interface=.*/interface=''${adapter##*/}/" "$1"
+                break
+              fi
+            done
+          '';
           # End the name with the last four digits of the Pi's Ethernet address.
           # Every ROV has the same address, so a phone that took two bridges for
           # one network could switch to the wrong ROV.
@@ -47,6 +71,11 @@ in {
         };
       };
     };
+
+    # Choose again when a USB adapter is plugged in or removed.
+    udev.extraRules = ''
+      ACTION=="add|remove", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", RUN+="${config.systemd.package}/bin/systemctl --no-block restart hostapd.service"
+    '';
 
     # Reachable as manafish-wifi.local.
     avahi = {
@@ -103,11 +132,19 @@ in {
         printf '%s\n' "$password" > ${passwordFile}
       '';
     };
+    # Keep the bridge's address when a Wi-Fi device joins or leaves. Otherwise it
+    # could change, and replies from the ROV would go to the old one.
+    br0-netdev.script = lib.mkAfter ''
+      ip link set dev br0 address "$(cat /sys/class/net/br0/address)"
+    '';
     hostapd = {
       requires = ["wifi-password.service"];
       after = ["wifi-password.service" "br0-netdev.service"];
-      # Start again when a USB adapter is plugged back in.
-      wantedBy = ["sys-subsystem-net-devices-wlan0.device"];
+      # The module ties the service to the onboard Wi-Fi, but it may use another.
+      bindsTo = lib.mkForce [];
+      # Keep trying until there is a Wi-Fi device.
+      startLimitIntervalSec = 0;
+      serviceConfig.RestartSec = 2;
     };
   };
 

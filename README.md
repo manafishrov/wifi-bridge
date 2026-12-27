@@ -11,11 +11,13 @@ the addresses, so the app connects to the same address as over the cable.
 ## Hardware
 
 - Raspberry Pi 4 with an SD card and a power supply.
-- USB Wi-Fi adapter with a MediaTek MT7612U chip, such as the Alfa AWUS036ACM.
-  The Pi's own Wi-Fi is turned off.
+- Optional, for longer range: a USB Wi-Fi adapter with external antennas and a
+  MediaTek MT7612U chip, such as the Alfa AWUS036ACM.
+
+The Pi uses its own Wi-Fi, and switches to the adapter while one is plugged in.
 
 Wi-Fi does not work through water. Keep the Pi at the surface end of the tether,
-with the antennas high and in clear view of the device you control from.
+with its Wi-Fi high and in clear view of the device you control from.
 
 ## Install
 

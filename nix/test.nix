@@ -37,12 +37,23 @@
     }: {
       imports = [./bridge.nix];
 
-      # The test network is on eth1. wlan0 is the access point, and wlan1
-      # becomes the client.
+      # The test network is on eth1.
       networking.bridges.br0.interfaces = lib.mkForce ["eth1"];
       networking.interfaces.eth1.ipv4.addresses = lib.mkForce [];
       networking.interfaces.eth1.ipv6.addresses = lib.mkForce [];
+
+      # Three simulated radios: the onboard Wi-Fi, a USB adapter that keeps its
+      # wlan* name, and the client.
       boot.kernelModules = ["mac80211_hwsim"];
+      boot.extraModprobeConfig = "options mac80211_hwsim radios=3";
+      systemd.network.links = {
+        "10-onboard".matchConfig = lib.mkForce {PermanentMACAddress = "02:00:00:00:00:00";};
+        "10-client" = {
+          matchConfig.PermanentMACAddress = "02:00:00:00:02:00";
+          linkConfig.Name = "client";
+        };
+      };
+
       environment.systemPackages = [
         pkgs.iw
         pkgs.wpa_supplicant
@@ -62,28 +73,48 @@
   testScript = ''
     client = "ip netns exec client "
 
+
+    def wait_for_network(interface):
+        bridge.wait_until_succeeds(
+            f"hostapd_cli -i {interface} status | grep state=ENABLED", timeout=30
+        )
+
+
+    def wait_for_client():
+        bridge.wait_until_succeeds(client + "ping -c 1 -W 1 10.10.10.10", timeout=60)
+
+
     start_all()
     rov.wait_for_unit("dnsmasq.service")
     bridge.wait_for_unit("hostapd.service")
-    bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
+    # Events from booting would delay noticing that a radio was unplugged.
+    bridge.succeed("udevadm settle")
+
+    # Another network namespace hides a radio from the bridge, like unplugging it.
+    bridge.succeed("ip netns add client", "ip netns add unplugged")
+    bridge.succeed("iw phy $(cat /sys/class/net/client/phy80211/name) set netns name client")
+    adapter = bridge.succeed("basename /sys/class/net/wlan*").strip()
+    phy = bridge.succeed(f"cat /sys/class/net/{adapter}/phy80211/name").strip()
+    bridge.succeed(f"iw phy {phy} set netns name unplugged")
 
     mac = bridge.succeed("cat /sys/class/net/eth0/address").strip()
     ssid = "Manafish-" + mac.replace(":", "")[-4:].upper()
+
+    with subtest("the onboard Wi-Fi is used without an adapter"):
+        wait_for_network("onboard")
 
     with subtest("the bridge gets an address from the ROV"):
         bridge.wait_until_succeeds("ip -4 address show br0 | grep 10.10.10.", timeout=60)
 
     with subtest("a Wi-Fi client gets an address from the ROV and reaches it"):
         bridge.succeed(
-            "ip netns add client",
-            "iw phy $(cat /sys/class/net/wlan1/phy80211/name) set netns name client",
             client + "ip link set lo up",
             f"wpa_passphrase {ssid} 'test password' > /tmp/client.conf",
-            client + "wpa_supplicant -B -i wlan1 -c /tmp/client.conf",
+            client + "wpa_supplicant -B -i client -c /tmp/client.conf",
         )
-        bridge.wait_until_succeeds(client + f"iw dev wlan1 link | grep 'SSID: {ssid}'", timeout=30)
-        bridge.succeed(client + "busybox udhcpc -i wlan1 -n -q -t 10 -s $(command -v client-lease)")
-        bridge.succeed(client + "ip -4 address show wlan1 | grep 10.10.10.")
+        bridge.wait_until_succeeds(client + f"iw dev client link | grep 'SSID: {ssid}'", timeout=30)
+        bridge.succeed(client + "busybox udhcpc -i client -n -q -t 10 -s $(command -v client-lease)")
+        bridge.succeed(client + "ip -4 address show client | grep 10.10.10.")
         bridge.succeed(client + "ping -c 3 10.10.10.10")
         bridge.succeed("grep router=none /tmp/lease")
 
@@ -97,11 +128,15 @@
             + f"-o UserKnownHostsFile=/dev/null pi@{address} sudo -n true"
         )
 
-    with subtest("the network comes back after the adapter is replugged"):
-        bridge.succeed("pkill wpa_supplicant", "ip netns delete client", "modprobe -r mac80211_hwsim")
-        bridge.wait_until_fails("systemctl is-active hostapd.service", timeout=30)
-        bridge.succeed("modprobe mac80211_hwsim")
-        bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
+    with subtest("an adapter takes over when it is plugged in"):
+        bridge.succeed(f"ip netns exec unplugged iw phy {phy} set netns 1")
+        wait_for_network(adapter)
+        wait_for_client()
+
+    with subtest("the onboard Wi-Fi takes over when the adapter is removed"):
+        bridge.succeed(f"iw phy {phy} set netns name unplugged")
+        wait_for_network("onboard")
+        wait_for_client()
 
     with subtest("the network stays off without a valid password"):
         for password in ["", "short"]:
@@ -113,6 +148,6 @@
     with subtest("the network starts once the password is valid"):
         bridge.succeed("printf 'test password' > /boot/firmware/wifi-password.txt")
         bridge.succeed("systemctl start hostapd.service")
-        bridge.wait_until_succeeds("hostapd_cli status | grep state=ENABLED", timeout=30)
+        wait_for_network("onboard")
   '';
 }
