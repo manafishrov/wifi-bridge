@@ -1,0 +1,6 @@
+# The country you use the bridge in, as a two-letter code.
+country=NO
+
+# 36, 40, 44 or 48 for 5 GHz.
+# 1, 6 or 11 for 2.4 GHz, which usually reaches further but is more crowded.
+channel=36

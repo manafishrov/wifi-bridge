@@ -7,10 +7,11 @@
   pkgs,
   ...
 }: let
-  # On the FAT partition of the SD card, so any computer can edit it.
+  # On the FAT partition of the SD card, so any computer can edit them.
   passwordSource = "/boot/firmware/wifi-password.txt";
-  passwordFile = "/run/wifi-password/password";
-  channel = 36;
+  settingsSource = "/boot/firmware/wifi-settings.txt";
+  passwordFile = "/run/wifi-settings/password";
+  radioFile = "/run/wifi-settings/radio.conf";
 in {
   networking = {
     hostName = "manafish-wifi";
@@ -35,10 +36,14 @@ in {
     hostapd = {
       enable = true;
       radios.onboard = {
+        # Used unless the settings file says otherwise.
         countryCode = "NO";
         band = "5g";
-        # Channels 36-48 need no radar detection, so the network starts at once.
-        inherit channel;
+        channel = 36;
+        # hostapd uses the last value of a repeated setting.
+        dynamicConfigScripts.settings = pkgs.writeShellScript "settings" ''
+          cat ${radioFile} >> "$1"
+        '';
         # 20 MHz reaches further than wider channels, and is many times faster
         # than the video stream needs.
         wifi4.capabilities = ["SHORT-GI-20"];
@@ -56,15 +61,16 @@ in {
           # Use a USB adapter instead of the onboard Wi-Fi if one is connected
           # that can create a network on this channel.
           dynamicConfigScripts.interface = pkgs.writeShellScript "interface" ''
+            channel="$(sed -n 's/^channel=//p' "$1" | tail -n 1)"
             for adapter in /sys/class/net/wlan*; do
               [ -e "$adapter" ] || continue
               name="''${adapter##*/}"
               info="$(${lib.getExe pkgs.iw} phy "$(< "$adapter/phy80211/name")" info)"
-              if grep -Eq '^\s+\* AP$' <<< "$info" && grep -F '[${toString channel}]' <<< "$info" | grep -vq disabled; then
+              if grep -Eq '^\s+\* AP$' <<< "$info" && grep -F "[$channel]" <<< "$info" | grep -vq disabled; then
                 sed -i "s/^interface=.*/interface=$name/" "$1"
                 break
               fi
-              echo "$name cannot create a network on channel ${toString channel}, so it is not used" >&2
+              echo "$name cannot create a network on channel $channel, so it is not used" >&2
             done
           '';
           # End the name with the last four digits of the Pi's Ethernet address.
@@ -116,12 +122,12 @@ in {
   systemd.services = {
     # Separate from hostapd because the partition unmounts when idle, which
     # would stop a service that requires the mount.
-    wifi-password = {
-      description = "Read the Wi-Fi password from the SD card";
+    wifi-settings = {
+      description = "Read the Wi-Fi password and settings from the SD card";
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        RuntimeDirectory = "wifi-password";
+        RuntimeDirectory = "wifi-settings";
         RuntimeDirectoryMode = "0700";
         UMask = "0077";
       };
@@ -136,6 +142,25 @@ in {
           exit 1
         fi
         printf '%s\n' "$password" > ${passwordFile}
+
+        : > ${radioFile}
+        [ -e ${settingsSource} ] || exit 0
+        while read -r line || [ -n "$line" ]; do
+          setting="''${line//[[:space:]]/}"
+          setting="''${setting^^}"
+          value="''${setting#*=}"
+          case "$setting" in
+            "" | "#"*) ;;
+            COUNTRY=[A-Z][A-Z]) echo "country_code=$value" ;;
+            # These need no radar detection, so the network starts at once.
+            CHANNEL=36 | CHANNEL=40 | CHANNEL=44 | CHANNEL=48) echo "channel=$value" ;;
+            CHANNEL=1 | CHANNEL=6 | CHANNEL=11) printf '%s\n' "channel=$value" hw_mode=g ieee80211ac=0 ;;
+            *)
+              echo "${settingsSource} has a line that is not valid: $line" >&2
+              exit 1
+              ;;
+          esac
+        done < ${settingsSource} > ${radioFile}
       '';
     };
     # Keep the bridge's address when a Wi-Fi device joins or leaves. Otherwise it
@@ -144,8 +169,8 @@ in {
       ip link set dev br0 address "$(cat /sys/class/net/br0/address)"
     '';
     hostapd = {
-      requires = ["wifi-password.service"];
-      after = ["wifi-password.service" "br0-netdev.service"];
+      requires = ["wifi-settings.service"];
+      after = ["wifi-settings.service" "br0-netdev.service"];
       # The module ties the service to the onboard Wi-Fi, but it may use another.
       bindsTo = lib.mkForce [];
       # Keep trying until there is a Wi-Fi device.

@@ -56,12 +56,23 @@ ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no pi@manafish-wifi
 
 To turn the Pi off, just unplug it. It never writes to the SD card.
 
-## Radio rules
+## Change the country or channel
 
-The network uses 5 GHz channel 36 with the rules for Norway. Norway allows this
-outdoors, but not when the Pi or its antenna is mounted on a fixed installation or
-the outside of a vehicle. For another country, change `countryCode` in
-`nix/bridge.nix`, and check that the channel is allowed outdoors there.
+The network uses 5 GHz channel 36 with the rules for Norway. To change this, edit
+`wifi-settings.txt` on the `FIRMWARE` drive, next to the password:
+
+- `country`: the two-letter code of the country you are in, such as `SE` for Sweden
+  or `GB` for the United Kingdom.
+- `channel`: `36`, `40`, `44` or `48` for 5 GHz, or `1`, `6` or `11` for 2.4 GHz.
+  2.4 GHz usually reaches further, but is more crowded and can disturb Bluetooth
+  controllers.
+
+The network stays off if the settings are not valid, or if the country does not
+allow the channel.
+
+Check that you may use the channel outdoors in your country. Norway allows channels
+36 to 48 outdoors, but not when the Pi or its antenna is mounted on a fixed
+installation or the outside of a vehicle.
 
 ## Build the SD image
 

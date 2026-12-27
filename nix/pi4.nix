@@ -12,5 +12,6 @@
 
   sdImage.populateFirmwareCommands = lib.mkAfter ''
     touch ./firmware/wifi-password.txt
+    cp ${./wifi-settings.txt} ./firmware/wifi-settings.txt
   '';
 }

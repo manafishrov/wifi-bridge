@@ -178,13 +178,48 @@
     with subtest("the network stays off without a valid password"):
         for password in ["", "short"]:
             bridge.succeed(f"printf '{password}' > /boot/firmware/wifi-password.txt")
-            bridge.fail("systemctl restart wifi-password.service")
+            bridge.fail("systemctl restart wifi-settings.service")
             bridge.wait_until_fails("systemctl is-active hostapd.service", timeout=30)
-        bridge.succeed("journalctl -u wifi-password.service | grep -c 'must hold 8 to 63' | grep -x 2")
+        bridge.succeed("journalctl -u wifi-settings.service | grep -c 'must hold 8 to 63' | grep -x 2")
 
     with subtest("the network starts once the password is valid"):
         bridge.succeed("printf 'test password' > /boot/firmware/wifi-password.txt")
         bridge.succeed("systemctl start hostapd.service")
         wait_for_network("onboard")
+
+    with subtest("the network stays off with settings that are not valid"):
+        for settings in ["country=Norway", "channel=100", "chanel=6"]:
+            bridge.succeed(f"echo '{settings}' > /boot/firmware/wifi-settings.txt")
+            bridge.fail("systemctl restart wifi-settings.service")
+            bridge.succeed(f"journalctl -u wifi-settings.service | grep 'not valid: {settings}'")
+
+    with subtest("the settings on the SD card are used as shipped"):
+        bridge.succeed(
+            "cp ${./wifi-settings.txt} /boot/firmware/wifi-settings.txt",
+            "systemctl start hostapd.service",
+        )
+        wait_for_network("onboard")
+        bridge.succeed("iw dev onboard info | grep 'channel 36 '", "iw reg get | grep 'country NO'")
+
+    with subtest("the network stays off if the country does not allow the channel"):
+        bridge.succeed(
+            "printf 'country=BO\nchannel=36' > /boot/firmware/wifi-settings.txt",
+            "systemctl restart wifi-settings.service",
+            "systemctl start --no-block hostapd.service",
+        )
+        bridge.wait_until_succeeds("iw reg get | grep 'country BO'", timeout=30)
+        bridge.wait_until_succeeds("systemctl show hostapd -P NRestarts | grep -v '^0$'", timeout=30)
+        bridge.fail("hostapd_cli -i onboard status | grep state=ENABLED")
+
+    with subtest("the country and channel can be changed"):
+        # Written like Windows would save it.
+        bridge.succeed(
+            r"printf '# Home\r\ncountry = gb\r\n\r\nchannel=6' > /boot/firmware/wifi-settings.txt",
+            "systemctl restart wifi-settings.service",
+            "systemctl start hostapd.service",
+        )
+        wait_for_network("onboard")
+        bridge.succeed("iw dev onboard info | grep 'channel 6 '", "iw reg get | grep 'country GB'")
+        wait_for_client()
   '';
 }
